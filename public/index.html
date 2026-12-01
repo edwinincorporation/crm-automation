@@ -78,7 +78,7 @@ let me=null,tab='dashboard',flash=null;
 async function api(p,o={}){const r=await fetch('/api/'+p,{method:o.method||(o.body?'POST':'GET'),headers:{'Content-Type':'application/json'},body:o.body?JSON.stringify(o.body):undefined});
  const j=await r.json().catch(()=>({}));if(r.status===401&&me){me=null;render();}if(!r.ok)throw new Error(j.error||r.status);return j;}
 function say(m,err){flash={m,err};render();}
-const TABS=[['dashboard','Aaj ka kaam'],['closer','Task Closer'],['closure','Task Closure (Mail + WhatsApp)'],['aicall','AI Caller (Calling tasks)'],['svcurls','Services (URLs)'],['letters','Send Letter'],['mailmeter','Mail Meter Check'],['gmail','Gmail (care@)'],['whatsapp','WhatsApp Check'],['gem','GeM Tenders'],['outbox','Outbox / Approvals'],['rules','Action Rules'],['macros','Macros'],['automations','Automations'],['pending','Auto Approvals'],['assign','Task Assignment'],['learn','Learning'],['workflows','Workflow Analysis'],['emails','Email Analysis'],['activity','Activity Log'],['users','Users']];
+const TABS=[['dashboard','Aaj ka kaam'],['proceedings','Check Proceedings (Claude)'],['closer','Task Closer'],['closure','Task Closure (Mail + WhatsApp)'],['aicall','AI Caller (Calling tasks)'],['svcurls','Services (URLs)'],['letters','Send Letter'],['mailmeter','Mail Meter Check'],['gmail','Gmail (care@)'],['whatsapp','WhatsApp Check'],['gem','GeM Tenders'],['outbox','Outbox / Approvals'],['rules','Action Rules'],['macros','Macros'],['automations','Automations'],['pending','Auto Approvals'],['assign','Task Assignment'],['learn','Learning'],['workflows','Workflow Analysis'],['emails','Email Analysis'],['activity','Activity Log'],['users','Users']];
 
 async function render(){
  const app=$('#app');
@@ -89,7 +89,7 @@ async function render(){
  $('#lf').onsubmit=e=>{e.preventDefault();go();};$('#sp').onchange=e=>{$('#p').type=e.target.checked?'text':'password';};return;}
  const tabs=TABS.filter(t=>t[0]!=='users'||me.role==='admin');
 const label=Object.fromEntries(TABS),vis=new Set(tabs.map(t=>t[0]));
- const GROUPS=[['Roz ka kaam',['dashboard','outbox','pending']],['Mail aur replies',['mailmeter','gmail','letters','closer','closure','whatsapp','emails']],['Tasks',['assign','aicall','gem']],['Automation',['rules','macros','automations','learn','workflows','svcurls']],['Admin',['activity','users']]];
+ const GROUPS=[['Roz ka kaam',['dashboard','outbox','pending']],['Mail aur replies',['mailmeter','gmail','letters','closer','closure','whatsapp','emails']],['Tasks',['assign','aicall','gem']],['Proceedings',['proceedings']],['Automation',['rules','macros','automations','learn','workflows','svcurls']],['Admin',['activity','users']]];
  const used=new Set(GROUPS.flatMap(g=>g[1])),rest=[...vis].filter(i=>!used.has(i));if(rest.length)GROUPS.push(['Aur',rest]);
  const side=GROUPS.map(([g,ids])=>{const it=ids.filter(i=>vis.has(i));return it.length?`<div class="grp">${g}</div>`+it.map(i=>`<button class="${tab===i?'on':''}" data-t="${i}">${esc(label[i])}</button>`).join(''):'';}).join('');
  document.title=(label[tab]||'')+' - CRM Management Portal';
@@ -125,6 +125,47 @@ async dashboard(m){const d=await api('dashboard');setTimeout(()=>{const b=docume
   ${u.assign_mode==='0'?'<p><small>Auto-check band hai (Task Assignment me chalu kar sakte ho).</small></p>':c?`<p><small>Auto-check (${u.assign_mode==='1'?'apne aap baantta hai':'sirf check'}): ${new Date(c.at).toLocaleString('en-IN')} — ${c.ready} tayyar, ${c.undecided} ka faisla baaki${c.applied?', '+c.applied+' baante gaye':''}.</small></p>`:'<p><small>Auto-check abhi chala nahi.</small></p>'}
   ${u.automations.length?'<small>Automations: '+u.automations.map(a=>esc(a.name)+' ('+(a.error?'error':'matched '+a.matched+', handled '+a.handled)+')').join(' · ')+'</small>':''}
   ${u.errors.length?'<div class="msg err" style="margin-top:8px"><b>Atke hue / errors</b><br>'+u.errors.map(e=>esc(e.detail)).join('<br>')+'</div>':''}</div>`;}catch(e){}},
+
+async proceedings(m){
+ m.insertAdjacentHTML('beforeend',`<div class="card"><h3 style="margin:0 0 6px">Proceedings check (Claude)</h3>
+ <p style="margin:0 0 10px"><small>Proceedings ki PDF (ya Word) chuno. Claude batayega: isme kya hai, kaun si galtiyan hain (page ke saath), aur print ke liye ready hai ya nahi. 100+ page ki file me 2-4 minute lagte hain. Tab band mat karna.</small></p>
+ <div class="row"><div><input type="file" id="pf" accept=".pdf,.docx,application/pdf"></div><button class="b g" id="pgo">Check karo</button></div>
+ <div id="pst" style="margin-top:12px"></div></div><div id="pres"></div>`);
+ const sev={high:['bad','Zaroori'],medium:['warn','Theek karo'],low:['w','Chhoti']},st={ok:['ok2','OK'],warn:['warn','Dhyan do'],fail:['no','Problem']};
+ const vd={ready:['ok','Print ke liye READY'],needs_fixes:['w','Kuch sudhar ke baad print'],not_ready:['bad','Abhi print ke liye READY NAHI']};
+ const show=r=>{const o=r.overview||{},pr=r.print_ready||{},v=vd[pr.verdict]||['w',pr.verdict||'-'];
+  const list=a=>(a&&a.length)?'<ul style="margin:6px 0 0 18px">'+a.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':'';
+  const iss=r.issues||[],cnt={high:0,medium:0,low:0};iss.forEach(i=>{if(cnt[i.severity]!==undefined)cnt[i.severity]++;});
+  const f=r.facts||{};
+  $('#pres').innerHTML=`<div class="banner ${pr.verdict==='ready'?'live':'test'}" style="font-size:16px">${esc(v[1])}${pr.headline?' — '+esc(pr.headline):''}</div>
+  <div class="card"><h3 style="margin:0 0 6px">Isme kya hai</h3><p style="margin:0 0 8px">${esc(o.summary||'')}</p>
+  <table><tr><td>Title</td><td>${esc(o.title||'-')}</td></tr><tr><td>Conference</td><td>${esc(o.conference||'-')}</td></tr><tr><td>Tareekh / jagah</td><td>${esc(o.dates_venue||'-')}</td></tr><tr><td>Publisher</td><td>${esc(o.publisher||'-')}</td></tr><tr><td>ISBN</td><td>${esc(o.isbn||'-')}</td></tr><tr><td>Pages</td><td>${r.pages} (${esc(Object.keys(f.page_sizes||{}).join(', ')||'-')})</td></tr><tr><td>Papers</td><td>${esc(o.papers_count??r.papers.length)}</td></tr></table>
+  ${o.sections&&o.sections.length?'<p style="margin:8px 0 0"><b>Hisse:</b> '+o.sections.map(x=>`<span class="tag">${esc(x)}</span>`).join('')+'</p>':''}</div>
+  <div class="card"><h3 style="margin:0 0 6px">Print ready checklist</h3>
+  <table>${(pr.checklist||[]).map(c=>{const t=st[c.status]||['',c.status];return `<tr><td style="width:90px"><span class="tag ${t[0]}">${esc(t[1])}</span></td><td><b>${esc(c.item)}</b><br><small>${esc(c.note||'')}</small></td></tr>`;}).join('')}</table>
+  ${pr.must_fix_before_print&&pr.must_fix_before_print.length?'<p style="margin:10px 0 0"><b>Print se pehle zaroor theek karo:</b></p>'+list(pr.must_fix_before_print):''}</div>
+  <div class="card"><h3 style="margin:0 0 6px">Galtiyan: ${cnt.high} zaroori · ${cnt.medium} theek karo · ${cnt.low} chhoti</h3>
+  ${r.top_mistakes&&r.top_mistakes.length?'<p style="margin:0"><b>Sabse zaroori:</b></p>'+list(r.top_mistakes):''}
+  <div class="row" style="margin:10px 0"><div><label>Dikhao</label><select id="sf"><option value="">Sab</option><option value="high">Sirf zaroori</option><option value="medium">Zaroori + theek karo</option></select></div><button class="b" id="dl">Report download (HTML)</button></div>
+  <div id="il"></div></div>`;
+  const draw=()=>{const f=$('#sf').value;const rows=iss.filter(i=>!f||i.severity==='high'||(f==='medium'&&i.severity==='medium'));
+   $('#il').innerHTML=rows.length?`<table><tr><th>Page</th><th></th><th>Galti</th><th>Kya karna hai</th></tr>${rows.map(i=>{const t=sev[i.severity]||['',i.severity];return `<tr><td>${esc(i.page??'-')}</td><td><span class="tag ${t[0]}">${esc(t[1])}</span><br><small>${esc(i.type||'')}</small></td><td>${esc(i.found)}</td><td>${esc(i.fix||'')}</td></tr>`;}).join('')}</table>`:'<p>Koi galti nahi mili.</p>';};
+  $('#sf').onchange=draw;draw();
+  $('#dl').onclick=()=>{const html='<!doctype html><meta charset="utf-8"><title>Proceedings check</title><style>body{font:14px Arial;max-width:900px;margin:20px auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px;text-align:left;vertical-align:top}.tag{padding:1px 8px;border-radius:9px;background:#eee}</style><h2>Proceedings check: '+esc(r.file)+'</h2>'+$('#pres').innerHTML.replace(/<select[\s\S]*?<\/select>/,'').replace(/<button[\s\S]*?<\/button>/g,'');
+   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));a.download='proceedings-check.html';a.click();};};
+ $('#pgo').onclick=async()=>{const file=$('#pf').files[0];if(!file){$('#pst').innerHTML='<div class="msg err">Pehle file chuno.</div>';return;}
+  if(file.size>80*1024*1024){$('#pst').innerHTML='<div class="msg err">File 80 MB se badi hai.</div>';return;}
+  $('#pgo').disabled=true;$('#pres').innerHTML='';$('#pst').innerHTML='<div class="msg">File upload ho rahi hai…</div>';
+  try{const r=await fetch('/api/proceedings/check',{method:'POST',headers:{'x-filename':encodeURIComponent(file.name),'Content-Type':'application/octet-stream'},body:file});
+   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('Upload fail ('+r.status+')'));
+   const poll=async()=>{if(tab!=='proceedings')return;let s;try{s=await api('proceedings/check/'+j.id);}catch(e){$('#pst').innerHTML='<div class="msg err">'+esc(e.message)+'</div>';$('#pgo').disabled=false;return;}
+    if(s.status==='error'){$('#pst').innerHTML='<div class="msg err">'+esc(s.error)+'</div>';$('#pgo').disabled=false;return;}
+    if(s.status==='done'){$('#pst').innerHTML='<div class="msg">Check poora hua ('+s.seconds+' second).</div>';$('#pgo').disabled=false;show(s.result);return;}
+    const pc=Math.round(100*s.done/Math.max(1,s.total));
+    $('#pst').innerHTML='<div class="msg">'+esc(s.step)+' — '+pc+'% ('+s.seconds+' second)</div><div style="height:8px;background:#e5e7eb;border-radius:6px"><div style="height:8px;width:'+pc+'%;background:#2563eb;border-radius:6px"></div></div>';
+    setTimeout(poll,2000);};poll();
+  }catch(e){$('#pst').innerHTML='<div class="msg err">'+esc(e.message)+'</div>';$('#pgo').disabled=false;}};
+},
 
 async closer(m){
  m.insertAdjacentHTML('beforeend',`<div class="card"><div class="row"><div><label>Search</label><input id="q"></div><div><label>Group (Dept_Name)</label><input id="dp"></div>
