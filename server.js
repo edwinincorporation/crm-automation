@@ -542,4 +542,32 @@ app.get('/api/proceedings/check/:id', ANY, (req, res) => {
   res.json(PR.view(j));
 });
 
+// ---------- Paid delegates' names vs proceedings vs Zoho CRM ----------
+const NC = require('./lib/namecheck');
+const ncCsv = new Map(); // token -> { at, text } : the portal CSV is sent first, then the PDF refers to it
+app.post('/api/proceedings/names/csv', ANY, express.text({ type: () => true, limit: '10mb' }), (req, res) => {
+  const text = typeof req.body === 'string' ? req.body : '';
+  if (text.length < 20) return res.status(400).json({ error: 'CSV nahi mili.' });
+  try { NC.readPortalCsv(text); } catch (e) { return res.status(400).json({ error: e.message }); }
+  for (const [k, v] of ncCsv) if (Date.now() - v.at > 3600e3) ncCsv.delete(k);
+  const token = require('crypto').randomBytes(8).toString('hex'); ncCsv.set(token, { at: Date.now(), text });
+  res.json({ token });
+});
+app.post('/api/proceedings/names', ANY, express.raw({ type: () => true, limit: '80mb' }), (req, res) => {
+  const c = ncCsv.get(String(req.headers['x-csv'] || ''));
+  if (!c) return res.status(400).json({ error: 'CSV dobara upload karo.' });
+  const buf = req.body;
+  if (!Buffer.isBuffer(buf) || buf.slice(0, 5).toString() !== '%PDF-') return res.status(400).json({ error: 'Proceedings ki PDF chuno.' });
+  let name = 'proceedings.pdf';
+  try { name = decodeURIComponent(String(req.headers['x-filename'] || name)).replace(/[^\w .()\-]/g, '_').slice(0, 120); } catch (e) { /* default */ }
+  const job = NC.start(buf, c.text, name);
+  log(req.user.username, 'proceedings_names', name);
+  res.json({ id: job.id });
+});
+app.get('/api/proceedings/names/:id', ANY, (req, res) => {
+  const j = PR.get(req.params.id);
+  if (!j) return res.status(404).json({ error: 'Yeh check nahi mila. Dobara upload karo.' });
+  res.json(PR.view(j));
+});
+
 app.listen(port, () => { console.log(`CRM Management portal on :${port} ${zoho.DEMO ? '(DEMO mode)' : ''}`); if (process.env.SCHEDULER !== '0') E.startScheduler(); setInterval(() => MM.autoRun().catch(() => {}), 60000); setInterval(() => WA.autoRun().catch(() => {}), 60000); setInterval(() => AIC.poll().catch(() => {}), 120000); setInterval(() => GM.poll().catch(() => {}), 60000); setInterval(() => CL.autoRun().catch((e) => log('closure', 'closure_error', e.message)), 600000); setInterval(() => AS.autoAssign().catch((e) => log('auto-assign', 'assign_error', e.message)), 60000); });
