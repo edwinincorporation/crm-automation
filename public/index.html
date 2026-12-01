@@ -131,8 +131,10 @@ async proceedings(m){
  <p style="margin:0 0 10px"><small>Proceedings ki PDF (ya Word) chuno. Claude batayega: isme kya hai, kaun si galtiyan hain (page ke saath), aur print ke liye ready hai ya nahi. 100+ page ki file me 2-4 minute lagte hain. Tab band mat karna.</small></p>
  <div class="row"><div><input type="file" id="pf" accept=".pdf,.docx,application/pdf"></div><button class="b g" id="pgo">Check karo</button></div>
  <div id="pst" style="margin-top:12px"></div></div><div class="card"><h3 style="margin:0 0 6px">Paid delegates ke naam (spelling check)</h3>
- <p style="margin:0 0 10px"><small>Conference portal se us conference ki candidate list ka <b>Export CSV</b> aur proceedings PDF do. Jinhone paid kiya hai unke naam proceedings me dhoondhe jayenge aur Zoho CRM ke naam se milaye jayenge. Isme AI nahi, seedha matching hai.</small></p>
- <div class="row"><div><label>Portal CSV</label><input type="file" id="nc" accept=".csv,text/csv"></div><div><label>Proceedings PDF</label><input type="file" id="np" accept=".pdf,application/pdf"></div><button class="b g" id="ngo">Naam check karo</button></div>
+ <p style="margin:0 0 10px"><small>Conference chuno aur proceedings PDF do. Paid delegates ki list conference portal se apne aap aati hai, unke naam proceedings me dhoondhe jate hain aur Zoho CRM ke naam se milaye jate hain. Isme AI nahi, seedha matching hai.</small></p>
+ <div class="row"><div><label>Conference</label><select id="ncf"><option value="">Portal se la raha hai…</option></select></div><div><label>Proceedings PDF</label><input type="file" id="np" accept=".pdf,application/pdf"></div><button class="b g" id="ngo">Naam check karo</button></div>
+ <label><input type="checkbox" id="nnf" style="width:auto"> "No Fee" wale delegates bhi check karo</label>
+ <details style="margin-top:6px"><summary><small>Portal se na ho paye to CSV se</small></summary><div style="margin-top:6px"><label>Portal ki Export CSV</label><input type="file" id="nc" accept=".csv,text/csv"></div></details>
  <div id="nst" style="margin-top:12px"></div></div><div id="nres"></div>
  <div id="pres"></div>`);
  const sev={high:['bad','Zaroori'],medium:['warn','Theek karo'],low:['w','Chhoti']},st={ok:['ok2','OK'],warn:['warn','Dhyan do'],fail:['no','Problem']};
@@ -158,11 +160,12 @@ async proceedings(m){
   $('#dl').onclick=()=>{const html='<!doctype html><meta charset="utf-8"><title>Proceedings check</title><style>body{font:14px Arial;max-width:900px;margin:20px auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px;text-align:left;vertical-align:top}.tag{padding:1px 8px;border-radius:9px;background:#eee}</style><h2>Proceedings check: '+esc(r.file)+'</h2>'+$('#pres').innerHTML.replace(/<select[\s\S]*?<\/select>/,'').replace(/<button[\s\S]*?<\/button>/g,'');
    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));a.download='proceedings-check.html';a.click();};};
 
- $('#ngo').onclick=async()=>{const cf=$('#nc').files[0],pf=$('#np').files[0];if(!cf||!pf){$('#nst').innerHTML='<div class="msg err">CSV aur PDF dono chuno.</div>';return;}
+ (async()=>{try{const L=await api('proceedings/portal/conferences');$('#ncf').innerHTML='<option value="">— conference chuno —</option>'+L.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');}catch(e){$('#ncf').innerHTML='<option value="">Portal se list nahi aayi</option>';$('#nst').innerHTML='<div class="msg err">'+esc(e.message)+'</div>';}})();
+ $('#ngo').onclick=async()=>{const cf=$('#nc').files[0],pf=$('#np').files[0],conf=$('#ncf').value;if(!pf||(!conf&&!cf)){$('#nst').innerHTML='<div class="msg err">Conference (ya CSV) aur PDF chuno.</div>';return;}
   $('#ngo').disabled=true;$('#nres').innerHTML='';$('#nst').innerHTML='<div class="msg">Upload ho raha hai…</div>';
   const fail=t=>{$('#nst').innerHTML='<div class="msg err">'+esc(t)+'</div>';$('#ngo').disabled=false;};
-  try{const r1=await fetch('/api/proceedings/names/csv',{method:'POST',headers:{'Content-Type':'text/plain'},body:await cf.text()});const j1=await r1.json().catch(()=>({}));if(!r1.ok)return fail(j1.error||'CSV fail');
-   const r2=await fetch('/api/proceedings/names',{method:'POST',headers:{'x-csv':j1.token,'x-filename':encodeURIComponent(pf.name),'Content-Type':'application/octet-stream'},body:pf});const j2=await r2.json().catch(()=>({}));if(!r2.ok)return fail(j2.error||'PDF fail');
+  try{const hd={};if(conf){hd['x-conf']=conf;if($('#nnf').checked)hd['x-nofee']='1';}else{const r1=await fetch('/api/proceedings/names/csv',{method:'POST',headers:{'Content-Type':'text/plain'},body:await cf.text()});const j1=await r1.json().catch(()=>({}));if(!r1.ok)return fail(j1.error||'CSV fail');hd['x-csv']=j1.token;}
+   const r2=await fetch('/api/proceedings/names',{method:'POST',headers:{...hd,'x-filename':encodeURIComponent(pf.name),'Content-Type':'application/octet-stream'},body:pf});const j2=await r2.json().catch(()=>({}));if(!r2.ok)return fail(j2.error||'PDF fail');
    const poll=async()=>{if(tab!=='proceedings')return;let s;try{s=await api('proceedings/names/'+j2.id);}catch(e){return fail(e.message);}
     if(s.status==='error')return fail(s.error);
     if(s.status==='done'){$('#nst').innerHTML='<div class="msg">Poora hua ('+s.seconds+' second).</div>';$('#ngo').disabled=false;showNames(s.result);return;}

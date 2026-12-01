@@ -553,14 +553,18 @@ app.post('/api/proceedings/names/csv', ANY, express.text({ type: () => true, lim
   const token = require('crypto').randomBytes(8).toString('hex'); ncCsv.set(token, { at: Date.now(), text });
   res.json({ token });
 });
+app.get('/api/proceedings/portal/conferences', ANY, async (req, res) => {
+  try { res.json(await NC.portalConferences()); } catch (e) { res.status(400).json({ error: e.message }); }
+});
 app.post('/api/proceedings/names', ANY, express.raw({ type: () => true, limit: '80mb' }), (req, res) => {
-  const c = ncCsv.get(String(req.headers['x-csv'] || ''));
-  if (!c) return res.status(400).json({ error: 'CSV dobara upload karo.' });
+  const conf = String(req.headers['x-conf'] || '').replace(/\D/g, '');
+  const c = conf ? null : ncCsv.get(String(req.headers['x-csv'] || ''));
+  if (!conf && !c) return res.status(400).json({ error: 'Conference chuno ya CSV upload karo.' });
   const buf = req.body;
   if (!Buffer.isBuffer(buf) || buf.slice(0, 5).toString() !== '%PDF-') return res.status(400).json({ error: 'Proceedings ki PDF chuno.' });
   let name = 'proceedings.pdf';
   try { name = decodeURIComponent(String(req.headers['x-filename'] || name)).replace(/[^\w .()\-]/g, '_').slice(0, 120); } catch (e) { /* default */ }
-  const job = NC.start(buf, c.text, name);
+  const job = NC.start(buf, conf ? { conf, includeNoFee: req.headers['x-nofee'] === '1' } : { csv: c.text }, name);
   log(req.user.username, 'proceedings_names', name);
   res.json({ id: job.id });
 });
