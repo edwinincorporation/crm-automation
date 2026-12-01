@@ -13,6 +13,7 @@ const WA = require('./lib/whatsapp');
 const GEM = require('./lib/gem');
 const CL = require('./lib/closure');
 const AIC = require('./lib/aicall');
+const PR = require('./lib/proceedings');
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
@@ -523,5 +524,22 @@ app.post('/api/closure/services', MGR, (req, res) => { try { res.json({ ok: true
 app.post('/api/closure/preview', ANY, (req, res) => res.json({ html: CL.preview(String(req.body.body || ''), String(req.body.brand || '')) }));
 app.post('/api/closure/testsend', MGR, async (req, res) => { try { res.json(await CL.testSend(+req.body.id, req.body.to, req.user.username)); } catch (e) { res.status(400).json({ error: e.message }); } });
 app.post('/api/closure/cfg', MGR, (req, res) => res.json(CL.setCfg(req.body)));
+
+// ---------- Check Proceedings (Claude proof-reads a proceedings PDF / DOCX and says if it is print ready) ----------
+app.post('/api/proceedings/check', ANY, express.raw({ type: () => true, limit: '80mb' }), (req, res) => {
+  if (!process.env.ANTHROPIC_API_KEY) return res.status(400).json({ error: 'Claude API key set nahi hai. Server par "bash setclaudekey.sh" chalao (ANTHROPIC_API_KEY).' });
+  const buf = req.body;
+  if (!Buffer.isBuffer(buf) || buf.length < 100) return res.status(400).json({ error: 'File nahi mili. PDF ya Word (.docx) chuno.' });
+  let name = 'proceedings.pdf';
+  try { name = decodeURIComponent(String(req.headers['x-filename'] || name)).replace(/[^\w .()\-]/g, '_').slice(0, 120); } catch (e) { /* keep default */ }
+  const job = PR.start(buf, name);
+  log(req.user.username, 'proceedings_check', `${name} (${Math.round(buf.length / 1024)} KB)`);
+  res.json({ id: job.id });
+});
+app.get('/api/proceedings/check/:id', ANY, (req, res) => {
+  const j = PR.get(req.params.id);
+  if (!j) return res.status(404).json({ error: 'Yeh check nahi mila (server restart ho gaya ho sakta hai). Dobara upload karo.' });
+  res.json(PR.view(j));
+});
 
 app.listen(port, () => { console.log(`CRM Management portal on :${port} ${zoho.DEMO ? '(DEMO mode)' : ''}`); if (process.env.SCHEDULER !== '0') E.startScheduler(); setInterval(() => MM.autoRun().catch(() => {}), 60000); setInterval(() => WA.autoRun().catch(() => {}), 60000); setInterval(() => AIC.poll().catch(() => {}), 120000); setInterval(() => GM.poll().catch(() => {}), 60000); setInterval(() => CL.autoRun().catch((e) => log('closure', 'closure_error', e.message)), 600000); setInterval(() => AS.autoAssign().catch((e) => log('auto-assign', 'assign_error', e.message)), 60000); });
