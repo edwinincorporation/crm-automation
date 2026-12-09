@@ -78,7 +78,7 @@ let me=null,tab='dashboard',flash=null;
 async function api(p,o={}){const r=await fetch('/api/'+p,{method:o.method||(o.body?'POST':'GET'),headers:{'Content-Type':'application/json'},body:o.body?JSON.stringify(o.body):undefined});
  const j=await r.json().catch(()=>({}));if(r.status===401&&me){me=null;render();}if(!r.ok)throw new Error(j.error||r.status);return j;}
 function say(m,err){flash={m,err};render();}
-const TABS=[['dashboard','Aaj ka kaam'],['proceedings','Check Proceedings (Claude)'],['closer','Task Closer'],['closure','Task Closure (Mail + WhatsApp)'],['aicall','AI Caller (Calling tasks)'],['svcurls','Services (URLs)'],['letters','Send Letter'],['mailmeter','Mail Meter Check'],['gmail','Gmail (care@)'],['whatsapp','WhatsApp Check'],['gem','GeM Tenders'],['outbox','Outbox / Approvals'],['rules','Action Rules'],['macros','Macros'],['automations','Automations'],['pending','Auto Approvals'],['assign','Task Assignment'],['learn','Learning'],['workflows','Workflow Analysis'],['emails','Email Analysis'],['activity','Activity Log'],['users','Users']];
+const TABS=[['dashboard','Aaj ka kaam'],['proceedings','Check Proceedings (Claude)'],['procbuild','Proceedings Banao'],['closer','Task Closer'],['closure','Task Closure (Mail + WhatsApp)'],['aicall','AI Caller (Calling tasks)'],['svcurls','Services (URLs)'],['letters','Send Letter'],['mailmeter','Mail Meter Check'],['gmail','Gmail (care@)'],['whatsapp','WhatsApp Check'],['gem','GeM Tenders'],['outbox','Outbox / Approvals'],['rules','Action Rules'],['macros','Macros'],['automations','Automations'],['pending','Auto Approvals'],['assign','Task Assignment'],['learn','Learning'],['workflows','Workflow Analysis'],['emails','Email Analysis'],['activity','Activity Log'],['users','Users']];
 
 async function render(){
  const app=$('#app');
@@ -89,7 +89,7 @@ async function render(){
  $('#lf').onsubmit=e=>{e.preventDefault();go();};$('#sp').onchange=e=>{$('#p').type=e.target.checked?'text':'password';};return;}
  const tabs=TABS.filter(t=>t[0]!=='users'||me.role==='admin');
 const label=Object.fromEntries(TABS),vis=new Set(tabs.map(t=>t[0]));
- const GROUPS=[['Roz ka kaam',['dashboard','outbox','pending']],['Mail aur replies',['mailmeter','gmail','letters','closer','closure','whatsapp','emails']],['Tasks',['assign','aicall','gem']],['Proceedings',['proceedings']],['Automation',['rules','macros','automations','learn','workflows','svcurls']],['Admin',['activity','users']]];
+ const GROUPS=[['Roz ka kaam',['dashboard','outbox','pending']],['Mail aur replies',['mailmeter','gmail','letters','closer','closure','whatsapp','emails']],['Tasks',['assign','aicall','gem']],['Proceedings',['procbuild','proceedings']],['Automation',['rules','macros','automations','learn','workflows','svcurls']],['Admin',['activity','users']]];
  const used=new Set(GROUPS.flatMap(g=>g[1])),rest=[...vis].filter(i=>!used.has(i));if(rest.length)GROUPS.push(['Aur',rest]);
  const side=GROUPS.map(([g,ids])=>{const it=ids.filter(i=>vis.has(i));return it.length?`<div class="grp">${g}</div>`+it.map(i=>`<button class="${tab===i?'on':''}" data-t="${i}">${esc(label[i])}</button>`).join(''):'';}).join('');
  document.title=(label[tab]||'')+' - CRM Management Portal';
@@ -188,6 +188,65 @@ async proceedings(m){
     $('#pst').innerHTML='<div class="msg">'+esc(s.step)+' — '+pc+'% ('+s.seconds+' second)</div><div style="height:8px;background:#e5e7eb;border-radius:6px"><div style="height:8px;width:'+pc+'%;background:#2563eb;border-radius:6px"></div></div>';
     setTimeout(poll,2000);};poll();
   }catch(e){$('#pst').innerHTML='<div class="msg err">'+esc(e.message)+'</div>';$('#pgo').disabled=false;}};
+},
+
+async procbuild(m){
+ const jobRun=(path,body,box,done)=>{box.innerHTML='<div class="msg">Shuru ho raha hai…</div>';
+  api(path,{body:body||{}}).then(j=>{const poll=async()=>{if(tab!=='procbuild')return;let s;try{s=await api('procbuild/job/'+j.id);}catch(e){box.innerHTML='<div class="msg err">'+esc(e.message)+'</div>';return;}
+   if(s.status==='error'){box.innerHTML='<div class="msg err">'+esc(s.error)+'</div>';return;}
+   if(s.status==='done'){done(s.result,j.id,s);return;}
+   const pc=Math.round(100*s.done/Math.max(1,s.total));box.innerHTML='<div class="msg">'+esc(s.step)+' — '+s.seconds+' second</div><div style="height:8px;background:#e5e7eb;border-radius:6px"><div style="height:8px;width:'+pc+'%;background:#2563eb;border-radius:6px"></div></div>';setTimeout(poll,2000);};poll();}).catch(e=>{box.innerHTML='<div class="msg err">'+esc(e.message)+'</div>';});};
+ const L=await api('procbuild/projects');let pid=+(sessionStorage.getItem('pbid')||0);if(!L.projects.find(p=>p.id===pid))pid=L.projects[0]?.id||0;
+ m.insertAdjacentHTML('beforeend',`<div class="card"><h3 style="margin:0 0 6px">Proceedings Banao (Programme Schedule + Proceedings)</h3>
+ <p style="margin:0 0 10px"><small>Ek conference ka project banao. Portal se delegates, Zoho CRM se designation, Gmail se asli abstract, baaki abstract Claude se (generated mark ke saath), phir Word + PDF. Har step dobara chala sakte ho; haath se kiya badlav save rehta hai.</small></p>
+ <div class="row"><div><label>Project</label><select id="pbsel">${L.projects.map(p=>`<option value="${p.id}" ${p.id===pid?'selected':''}>${esc(p.name)} (${p.n||0} log)</option>`).join('')||'<option value="">— koi project nahi —</option>'}</select></div>
+ <div><label>Naya project</label><select id="pbpre"><option value="">Khali</option>${L.presets.map(p=>`<option value="${esc(p.key)}">${esc(p.name)} (taiyar settings)</option>`).join('')}</select></div><button class="b l" id="pbnew">Naya banao</button><button class="b r" id="pbdel">Delete</button></div>
+ ${L.gmail?'':'<div class="msg err">Gmail (care@) connect nahi hai: asli abstract nahi dhoondh paunga.</div>'}${L.claude?'':'<div class="msg err">Claude API key set nahi hai: missing abstract nahi ban payenge (setclaudekey.sh).</div>'}</div><div id="pbbody"></div>`);
+ $('#pbsel').onchange=e=>{sessionStorage.setItem('pbid',e.target.value);render();};
+ $('#pbnew').onclick=async()=>{const nm=prompt('Project ka naam (khali chhodo to preset ka naam)',''); if(nm===null)return;try{const r=await api('procbuild/project',{body:{name:nm,preset:$('#pbpre').value}});sessionStorage.setItem('pbid',r.id);render();}catch(e){say(e.message,true);}};
+ $('#pbdel').onclick=async()=>{if(!pid||!confirm('Yeh project delete kar du?'))return;await api('procbuild/project/'+pid,{method:'DELETE'});sessionStorage.removeItem('pbid');render();};
+ if(!pid)return;
+ const P=await api('procbuild/project/'+pid);const body=$('#pbbody');
+ const src={gmail:['ok','Gmail (asli)'],portal:['ok','Portal (asli)'],generated:['w','Claude ne banaya'],manual:['ok','Haath se']};
+ const sum=()=>{const a=P.people.filter(p=>p.include);return `${a.length} select · ${a.filter(p=>p.paid).length} paid · asli abstract ${a.filter(p=>p.abstract&&p.abstract_source!=='generated').length} · Claude ka ${a.filter(p=>p.abstract_source==='generated').length} · khaali ${a.filter(p=>!(p.abstract||'').trim()).length} · designation adhoori ${a.filter(p=>!p.designation_ok).length}`;};
+ const save=async(extra)=>{await api('procbuild/project/'+pid,{method:'PUT',body:{people:P.people,...(extra||{})}});};
+ const draw=()=>{
+  body.innerHTML=`<div class="card"><h3 style="margin:0 0 6px">1. Delegates (Portal + Zoho CRM)</h3>
+  <div class="row"><div><label>Conference (portal se)</label><select id="pbcf"><option value="">Portal se la raha hai…</option></select></div>
+  <div><label><input type="checkbox" id="pbnf"> No Fee wale bhi</label><label><input type="checkbox" id="pbop"> Sirf presenters (paper / abstract wale)</label></div><button class="b g" id="pbr">Roster banao</button></div><div id="pbrs"></div></div>
+  <div class="card"><h3 style="margin:0 0 6px">2. Abstracts</h3>
+  <div class="row"><button class="b" id="pbg">Gmail me asli abstract dhoondho</button><button class="b" id="pbc">Missing abstracts Claude se banao</button></div><div id="pbas"></div></div>
+  <div class="card"><h3 style="margin:0 0 6px">3. List check karo aur theek karo</h3><p style="margin:0 0 8px"><small id="pbsum">${esc(sum())}</small></p>
+  <div style="max-height:520px;overflow:auto"><table><tr><th></th><th>#</th><th>Naam</th><th>Designation</th><th>Title</th><th>Abstract</th></tr>${P.people.map((p,i)=>`<tr data-i="${i}"><td><input type="checkbox" class="pi" ${p.include?'checked':''}></td><td>${i+1}</td><td>${esc(p.name)}<br><small>${esc(p.email||'')}</small><br>${p.paid?'<span class="tag ok">Paid</span>':'<span class="tag">Baaki</span>'}${p.crm_found?'':'<span class="tag w">CRM me nahi</span>'}</td>
+  <td style="min-width:240px"><textarea class="pd" style="min-height:62px">${esc(p.designation)}</textarea>${p.designation_ok?'':'<span class="tag w">adhoori — dekho</span>'}</td><td style="min-width:200px"><textarea class="pt" style="min-height:62px">${esc(p.title)}</textarea></td>
+  <td style="min-width:130px">${(p.abstract||'').trim()?`<span class="tag ${(src[p.abstract_source]||['',''])[0]}">${esc((src[p.abstract_source]||['','Abstract hai'])[1])}</span>`:'<span class="tag bad">Khaali</span>'}<details><summary><small>Dekho / badlo</small></summary><textarea class="pa" style="min-height:140px">${esc(p.abstract)}</textarea><input class="pk" placeholder="Keywords" value="${esc(p.keywords||'')}"></details></td></tr>`).join('')}</table></div>
+  <div class="row" style="margin-top:10px"><button class="b" id="pbsv">Badlav save karo</button></div></div>
+  <div class="card"><h3 style="margin:0 0 6px">4. Conference ki settings</h3><details><summary><b>Naam, tarikh, venue, theme, ISBN, committees, messages…</b></summary><div id="pbcfg" style="margin-top:10px"></div></details></div>
+  <div class="card"><h3 style="margin:0 0 6px">5. Word + PDF banao</h3><p style="margin:0 0 8px"><small>Paid delegates pehle aate hain, phir baaki. Reference number settings ke prefix se lagta hai. Word file kholte waqt "fields update" poochhe to Yes dabao (TOC ke page number tab bharte hain). PDF me TOC ke page number pehle se sahi hote hain.</small></p>
+  <div class="row"><button class="b g" id="pbb1">Proceedings + Schedule dono</button><button class="b l" id="pbb2">Sirf Proceedings</button><button class="b l" id="pbb3">Sirf Schedule</button></div><div id="pbbs"></div></div>`;
+  api('proceedings/portal/conferences').then(Lc=>{$('#pbcf').innerHTML='<option value="">— conference chuno —</option>'+Lc.map(c=>`<option value="${c.id}" ${String(c.id)===String(P.conf_id)?'selected':''}>${esc(c.name)}</option>`).join('');}).catch(e=>{$('#pbcf').innerHTML='<option value="">Portal se list nahi aayi</option>';$('#pbrs').innerHTML='<div class="msg err">'+esc(e.message)+'</div>';});
+  const read=()=>{body.querySelectorAll('tr[data-i]').forEach(tr=>{const p=P.people[+tr.dataset.i];p.include=tr.querySelector('.pi').checked;const d=tr.querySelector('.pd').value,t=tr.querySelector('.pt').value,a=tr.querySelector('.pa').value;
+    if(d!==p.designation){p.designation=d;p.designation_edited=true;p.designation_ok=true;}if(t!==p.title){p.title=t;p.title_edited=true;}if(a!==p.abstract){p.abstract=a;p.abstract_source=a.trim()?'manual':'';}p.keywords=tr.querySelector('.pk').value;});};
+  const reload=async()=>{const n=await api('procbuild/project/'+pid);Object.assign(P,n);draw();};
+  $('#pbsv').onclick=async()=>{read();try{await save();say('Save ho gaya.');}catch(e){say(e.message,true);}};
+  $('#pbr').onclick=()=>{const cf=$('#pbcf').value;if(!cf){say('Pehle conference chuno.',true);return;}read();save().then(()=>jobRun('procbuild/project/'+pid+'/roster',{conf:cf,includeNoFee:$('#pbnf').checked,onlyPresenters:$('#pbop').checked},$('#pbrs'),async r=>{$('#pbrs').innerHTML='<div class="msg">Roster ban gaya: '+r.people+' log ('+r.paid+' paid). CRM se mile: '+r.crm_found+'. Designation adhoori: '+r.designation_incomplete+'. Pehle se abstract: '+r.with_abstract+'.'+(r.crm_error?' <b>CRM error: '+esc(r.crm_error)+'</b>':'')+'</div>';await reload();}));};
+  $('#pbg').onclick=()=>{read();save().then(()=>jobRun('procbuild/project/'+pid+'/gmail',{},$('#pbas'),async r=>{await reload();$('#pbas').innerHTML='<div class="msg">'+esc(r.note||('Gmail me '+r.searched+' log ke liye dhoondha, '+r.found+' ke asli abstract mile'+(r.used_claude?' (Claude ne padha).':' (seedha text se padha).')))+'</div>';}));};
+  $('#pbc').onclick=()=>{read();save().then(()=>jobRun('procbuild/project/'+pid+'/generate',{},$('#pbas'),async r=>{await reload();$('#pbas').innerHTML='<div class="msg">'+r.needed+' ko abstract chahiye tha, '+r.written+' Claude ne likhe'+(r.failed?', '+r.failed+' fail (dobara chalao)':'')+'. Yeh sample abstracts hain: "Claude ne banaya" tag se pehchano.</div>';}));};
+  const build=what=>{read();save().then(()=>jobRun('procbuild/project/'+pid+'/build',{what},$('#pbbs'),(r,jid)=>{$('#pbbs').innerHTML='<div class="msg">Ban gaya: '+r.people+' delegates, reference '+esc(r.refs.first)+' se '+esc(r.refs.last)+'. Abstract: asli '+(r.sources.gmail+r.sources.portal+(r.sources.other||0))+', Claude ka '+r.sources.generated+'.'+(r.pdf_non_latin.length?'<br><b>Dhyan:</b> in logon ke text me English se alag lipi (Hindi aadi) hai, PDF me yeh sahi nahi dikhega, Word file sahi hai: '+esc(r.pdf_non_latin.join(', ')):'')+'</div><p>'+r.files.map(f=>`<a class="b g" style="display:inline-block;text-decoration:none;margin:3px 6px 3px 0;padding:7px 14px;border-radius:8px;color:#fff;background:#0f7a4a" href="/api/procbuild/file/${jid}/${encodeURIComponent(f.name)}">${esc(f.name)} (${f.kb} KB)</a>`).join('')+'</p>';}));};
+  $('#pbb1').onclick=()=>build(['proceedings','programme']);$('#pbb2').onclick=()=>build(['proceedings']);$('#pbb3').onclick=()=>build(['programme']);
+  // settings form
+  const C=P.config,txt=(k,l)=>`<div><label>${l}</label><input data-k="${k}" value="${esc(C[k]??'')}"></div>`,ta=(k,l,h)=>`<div><label>${l}</label><textarea data-k="${k}" data-t="lines" style="min-height:${h||80}px">${esc((C[k]||[]).join('\n'))}</textarea></div>`;
+  $('#pbcfg').innerHTML=`<div class="row">${txt('orgName','Organizer')}${txt('assoc','Association line (cover)')}${txt('orgCountry','Desh (heading me)')}</div><div class="row">${txt('confNo','Conference number (jaise 51st)')}${txt('confTitle','Conference ka poora naam')}${txt('dates','Tarikh')}${txt('venue','Venue')}</div>
+  <div class="row">${txt('theme','Theme')}${txt('editor','Editor')}${txt('isbn','ISBN')}${txt('year','Saal')}</div><div class="row">${txt('refPrefix','Reference prefix')}${txt('refStart','Pehla reference number')}${txt('day1Count','Day 1 me kitne log')}${txt('day1Slot','Day 1 slot (min)')}${txt('restSlot','Baaki din slot (min)')}${txt('start','Shuruaat ka samay (HH:MM)')}</div>
+  <div class="row">${ta('days','Din (ek line me ek tarikh: Day 1, Day 2, Day 3)',70)}${ta('publisher','Publisher lines (copyright page)',110)}</div><div class="row">${ta('advisory','Advisory Committee (ek line me ek naam, designation ke saath)',160)}${ta('organizing','Organizing Committee',160)}${ta('tech','Technical Support Team',160)}</div>
+  <div class="row">${ta('about','About (har paragraph alag line)',120)}${ta('mission','Mission',90)}${ta('vision','Vision',90)}</div>
+  <div><label>Values (JSON: [{"k":"Integrity","v":"…"}])</label><textarea id="pbvals" style="min-height:90px">${esc(JSON.stringify(C.values||[],null,1))}</textarea></div>
+  <div><label>Messages (JSON: har message {"name","lines":[designation lines],"body":"paragraphs, alag line me"}). Yeh unke naam se jaate hain, chhapne se pehle unse approve karwao.</label><textarea id="pbmsgs" style="min-height:220px">${esc(JSON.stringify(C.messages||[],null,1))}</textarea></div>
+  <div class="row" style="margin-top:10px"><button class="b" id="pbcs">Settings save karo</button></div>`;
+  $('#pbcs').onclick=async()=>{try{const cfg={};body.querySelectorAll('#pbcfg [data-k]').forEach(e=>{const k=e.dataset.k;cfg[k]=e.dataset.t==='lines'?e.value.split('\n').map(x=>x.trim()).filter(Boolean):(['refStart','day1Count','day1Slot','restSlot'].includes(k)?(+e.value||0):e.value.trim());});
+   cfg.values=JSON.parse($('#pbvals').value||'[]');cfg.messages=JSON.parse($('#pbmsgs').value||'[]');read();await save({config:cfg});Object.assign(P.config,cfg);say('Settings save ho gayi.');}catch(e){say('Settings save nahi hui: '+e.message,true);}};
+ };
+ draw();
 },
 
 async closer(m){
