@@ -574,4 +574,30 @@ app.get('/api/proceedings/names/:id', ANY, (req, res) => {
   res.json(PR.view(j));
 });
 
+
+// ---------- Proceedings Banao (builds the Programme Schedule + Proceedings book: portal + Zoho CRM + Gmail + Claude) ----------
+const PB = require('./lib/procbuild');
+const pbId = (req) => Number(req.params.id) || 0;
+const pbErr = (res, e) => res.status(400).json({ error: e.message });
+app.get('/api/procbuild/projects', ANY, (req, res) => res.json({ projects: PB.listProjects(), presets: PB.presetList(), gmail: GM.configured(), claude: !!process.env.ANTHROPIC_API_KEY }));
+app.post('/api/procbuild/project', MGR, (req, res) => { try { const id = PB.create(String(req.body.name || ''), String(req.body.preset || ''), req.user.username); res.json({ id }); } catch (e) { pbErr(res, e); } });
+app.get('/api/procbuild/project/:id', ANY, (req, res) => { const p = PB.getProject(pbId(req)); if (!p) return res.status(404).json({ error: 'Project nahi mila.' }); res.json(p); });
+app.put('/api/procbuild/project/:id', MGR, express.json({ limit: '25mb' }), (req, res) => { try { PB.saveProject(pbId(req), { name: req.body.name, conf_id: req.body.conf_id, config: req.body.config, people: req.body.people }); log(req.user.username, 'procbuild_save', String(pbId(req))); res.json({ ok: true }); } catch (e) { pbErr(res, e); } });
+app.delete('/api/procbuild/project/:id', MGR, (req, res) => { PB.delProject(pbId(req)); log(req.user.username, 'procbuild_delete', String(pbId(req))); res.json({ ok: true }); });
+app.post('/api/procbuild/project/:id/:step', MGR, (req, res) => {
+  const step = req.params.step;
+  if (!['roster', 'gmail', 'generate', 'build'].includes(step)) return res.status(404).json({ error: 'Galat step.' });
+  try {
+    const b = req.body || {};
+    const job = PB.start(step, pbId(req), { conf: String(b.conf || '').replace(/\D/g, ''), includeNoFee: !!b.includeNoFee, onlyPresenters: !!b.onlyPresenters, what: Array.isArray(b.what) ? b.what.filter((x) => ['proceedings', 'programme'].includes(x)) : undefined });
+    log(req.user.username, 'procbuild_' + step, String(pbId(req)));
+    res.json({ id: job.id });
+  } catch (e) { pbErr(res, e); }
+});
+app.get('/api/procbuild/job/:jid', ANY, (req, res) => { const j = PR.get(req.params.jid); if (!j) return res.status(404).json({ error: 'Job nahi mila (server restart ho gaya ho sakta hai).' }); res.json(PR.view(j)); });
+app.get('/api/procbuild/file/:jid/:name', ANY, (req, res) => {
+  const f = PB.getFile(req.params.jid, req.params.name); if (!f) return res.status(404).json({ error: 'File nahi mili. Dobara build karo.' });
+  res.setHeader('Content-Type', f.type); res.setHeader('Content-Disposition', 'attachment; filename="' + req.params.name.replace(/[^\w.\-]/g, '_') + '"'); res.send(f.buf);
+});
+
 app.listen(port, () => { console.log(`CRM Management portal on :${port} ${zoho.DEMO ? '(DEMO mode)' : ''}`); if (process.env.SCHEDULER !== '0') E.startScheduler(); setInterval(() => MM.autoRun().catch(() => {}), 60000); setInterval(() => WA.autoRun().catch(() => {}), 60000); setInterval(() => AIC.poll().catch(() => {}), 120000); setInterval(() => GM.poll().catch(() => {}), 60000); setInterval(() => CL.autoRun().catch((e) => log('closure', 'closure_error', e.message)), 600000); setInterval(() => AS.autoAssign().catch((e) => log('auto-assign', 'assign_error', e.message)), 60000); });
