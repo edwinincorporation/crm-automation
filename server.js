@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
-const { db, hash, verify, log } = require('./lib/db');
+const { db, hash, verify, log, createSession, getSession, deleteSession, SESSION_MAX_AGE_SECONDS } = require('./lib/db');
 const zoho = require('./lib/zoho');
 const { send } = require('./lib/senders');
 const A = require('./lib/analyze');
@@ -19,11 +19,15 @@ const app = express();
 app.use(express.json({ limit: '2mb' }));
 
 // ---------- sessions ----------
-const sessions = new Map();
+// Kept in SQLite (lib/db.js), not only in memory: a pm2/deploy restart used
+// to wipe every logged-in session silently, so the browser still showed
+// "logged in" (from its last successful /api/login or /api/me) while every
+// further click 401'd with "Login required" until the user refreshed and
+// logged back in. Persisting means a restart no longer logs people out.
 const cookie = (req) => Object.fromEntries((req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((x) => x[0]));
 function auth(roles) {
   return (req, res, next) => {
-    const s = sessions.get(cookie(req).sid);
+    const s = getSession(cookie(req).sid);
     if (!s) return res.status(401).json({ error: 'Login required' });
     if (roles && !roles.includes(s.role)) return res.status(403).json({ error: 'Not allowed for your role' });
     req.user = s; next();
@@ -43,12 +47,12 @@ app.post('/api/login', (req, res) => {
   }
   attempts.delete(ip);
   const sid = crypto.randomBytes(24).toString('hex');
-  sessions.set(sid, { username: u.username, role: u.role });
-  res.setHeader('Set-Cookie', `sid=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400${process.env.COOKIE_SECURE === '1' ? '; Secure' : ''}`);
+  createSession(sid, u.username, u.role);
+  res.setHeader('Set-Cookie', `sid=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}${process.env.COOKIE_SECURE === '1' ? '; Secure' : ''}`);
   log(u.username, 'login', '');
   res.json({ username: u.username, role: u.role, demo: zoho.DEMO });
 });
-app.post('/api/logout', (req, res) => { sessions.delete(cookie(req).sid); res.json({ ok: true }); });
+app.post('/api/logout', (req, res) => { deleteSession(cookie(req).sid); res.json({ ok: true }); });
 app.get('/api/me', ANY, (req, res) => res.json({ ...req.user, demo: zoho.DEMO }));
 
 // ---------- Edwin Dialer AI receptionist: who is calling (secret header, no login) ----------
