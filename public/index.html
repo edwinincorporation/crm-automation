@@ -77,6 +77,9 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 let me=null,tab='dashboard',flash=null;
 async function api(p,o={}){const r=await fetch('/api/'+p,{method:o.method||(o.body?'POST':'GET'),headers:{'Content-Type':'application/json'},body:o.body?JSON.stringify(o.body):undefined});
  const j=await r.json().catch(()=>({}));if(r.status===401&&me){me=null;render();}if(!r.ok)throw new Error(j.error||r.status);return j;}
+// File uploads send raw bodies, so they cannot go through api(); this keeps the same rule:
+// if the server no longer knows the session, show the login screen instead of a 'Login required' box.
+async function upload(url,o){const r=await fetch(url,o);if(r.status===401&&me){me=null;render();}return r;}
 function say(m,err){flash={m,err};render();}
 const TABS=[['dashboard','Aaj ka kaam'],['proceedings','Check Proceedings (Claude)'],['procbuild','Proceedings Banao'],['closer','Task Closer'],['closure','Task Closure (Mail + WhatsApp)'],['aicall','AI Caller (Calling tasks)'],['svcurls','Services (URLs)'],['letters','Send Letter'],['mailmeter','Mail Meter Check'],['gmail','Gmail (care@)'],['whatsapp','WhatsApp Check'],['gem','GeM Tenders'],['outbox','Outbox / Approvals'],['rules','Action Rules'],['macros','Macros'],['automations','Automations'],['pending','Auto Approvals'],['assign','Task Assignment'],['learn','Learning'],['workflows','Workflow Analysis'],['emails','Email Analysis'],['activity','Activity Log'],['users','Users']];
 
@@ -164,8 +167,8 @@ async proceedings(m){
  $('#ngo').onclick=async()=>{const cf=$('#nc').files[0],pf=$('#np').files[0],conf=$('#ncf').value;if(!pf||(!conf&&!cf)){$('#nst').innerHTML='<div class="msg err">Conference (ya CSV) aur PDF chuno.</div>';return;}
   $('#ngo').disabled=true;$('#nres').innerHTML='';$('#nst').innerHTML='<div class="msg">Upload ho raha hai…</div>';
   const fail=t=>{$('#nst').innerHTML='<div class="msg err">'+esc(t)+'</div>';$('#ngo').disabled=false;};
-  try{const hd={};if(conf){hd['x-conf']=conf;if($('#nnf').checked)hd['x-nofee']='1';}else{const r1=await fetch('/api/proceedings/names/csv',{method:'POST',headers:{'Content-Type':'text/plain'},body:await cf.text()});const j1=await r1.json().catch(()=>({}));if(!r1.ok)return fail(j1.error||'CSV fail');hd['x-csv']=j1.token;}
-   const r2=await fetch('/api/proceedings/names',{method:'POST',headers:{...hd,'x-filename':encodeURIComponent(pf.name),'Content-Type':'application/octet-stream'},body:pf});const j2=await r2.json().catch(()=>({}));if(!r2.ok)return fail(j2.error||'PDF fail');
+  try{const hd={};if(conf){hd['x-conf']=conf;if($('#nnf').checked)hd['x-nofee']='1';}else{const r1=await upload('/api/proceedings/names/csv',{method:'POST',headers:{'Content-Type':'text/plain'},body:await cf.text()});const j1=await r1.json().catch(()=>({}));if(!r1.ok)return fail(j1.error||'CSV fail');hd['x-csv']=j1.token;}
+   const r2=await upload('/api/proceedings/names',{method:'POST',headers:{...hd,'x-filename':encodeURIComponent(pf.name),'Content-Type':'application/octet-stream'},body:pf});const j2=await r2.json().catch(()=>({}));if(!r2.ok)return fail(j2.error||'PDF fail');
    const poll=async()=>{if(tab!=='proceedings')return;let s;try{s=await api('proceedings/names/'+j2.id);}catch(e){return fail(e.message);}
     if(s.status==='error')return fail(s.error);
     if(s.status==='done'){$('#nst').innerHTML='<div class="msg">Poora hua ('+s.seconds+' second).</div>';$('#ngo').disabled=false;showNames(s.result);return;}
@@ -179,7 +182,7 @@ async proceedings(m){
  $('#pgo').onclick=async()=>{const file=$('#pf').files[0];if(!file){$('#pst').innerHTML='<div class="msg err">Pehle file chuno.</div>';return;}
   if(file.size>80*1024*1024){$('#pst').innerHTML='<div class="msg err">File 80 MB se badi hai.</div>';return;}
   $('#pgo').disabled=true;$('#pres').innerHTML='';$('#pst').innerHTML='<div class="msg">File upload ho rahi hai…</div>';
-  try{const r=await fetch('/api/proceedings/check',{method:'POST',headers:{'x-filename':encodeURIComponent(file.name),'Content-Type':'application/octet-stream'},body:file});
+  try{const r=await upload('/api/proceedings/check',{method:'POST',headers:{'x-filename':encodeURIComponent(file.name),'Content-Type':'application/octet-stream'},body:file});
    const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('Upload fail ('+r.status+')'));
    const poll=async()=>{if(tab!=='proceedings')return;let s;try{s=await api('proceedings/check/'+j.id);}catch(e){$('#pst').innerHTML='<div class="msg err">'+esc(e.message)+'</div>';$('#pgo').disabled=false;return;}
     if(s.status==='error'){$('#pst').innerHTML='<div class="msg err">'+esc(s.error)+'</div>';$('#pgo').disabled=false;return;}
