@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 touch .env
 if ! grep -q '^IMAP_KEY=' .env; then printf 'IMAP_KEY=%s\n' "$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 40)" >> .env; echo "IMAP_KEY .env me bana diya."; fi
 set -a; . ./.env; set +a
-for M in care@edwinepc.com care@edwincorp.com care@edwin.co.in; do
+for M in care@edwinepc.com care@edwincorp.com care@edwin.co.in care@edwinincorp.com; do
   if [ "$M" = "care@edwincorp.com" ]; then
     read -rsp "$M ka MAIL PASSWORD (Gmail nahi, hosting wala) (skip: Enter) : " P; echo
     [ -z "$P" ] && { echo "  - $M chhoda"; continue; }
