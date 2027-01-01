@@ -2,7 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
 const { db, hash, verify, log } = require('./lib/db');
-const zoho = require('./lib/zoho');
+const crm = require('./lib/crm');
 const { send } = require('./lib/senders');
 const A = require('./lib/analyze');
 const E = require('./lib/engine');
@@ -46,10 +46,11 @@ app.post('/api/login', (req, res) => {
   sessions.set(sid, { username: u.username, role: u.role });
   res.setHeader('Set-Cookie', `sid=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400${process.env.COOKIE_SECURE === '1' ? '; Secure' : ''}`);
   log(u.username, 'login', '');
-  res.json({ username: u.username, role: u.role, demo: zoho.DEMO });
+  res.json({ username: u.username, role: u.role, demo: crm.DEMO });
 });
 app.post('/api/logout', (req, res) => { sessions.delete(cookie(req).sid); res.json({ ok: true }); });
-app.get('/api/me', ANY, (req, res) => res.json({ ...req.user, demo: zoho.DEMO }));
+app.get('/api/me', ANY, (req, res) => res.json({ ...req.user, demo: crm.DEMO }));
+app.get('/api/crm/status', ANY, async (req, res) => res.json(await crm.status(req.query.fresh === '1'))); // DCE CRM juda hai ya nahi (key kabhi nahi dikhti)
 
 // ---------- Edwin Dialer AI receptionist: who is calling (secret header, no login) ----------
 app.get('/api/ai-receptionist/customer', async (req, res) => {
@@ -105,7 +106,7 @@ app.delete('/api/rules/:id', MGR, (req, res) => { db.prepare('DELETE FROM action
 // ---------- Task Closer ----------
 app.get('/api/tasks', ANY, async (req, res) => {
   try {
-    const tasks = await zoho.listTasks({ status: req.query.status, dept: req.query.dept, q: req.query.q });
+    const tasks = await crm.listTasks({ status: req.query.status, dept: req.query.dept, q: req.query.q });
     const rules = db.prepare('SELECT * FROM action_rules WHERE active=1').all();
     res.json(tasks.map((t) => ({ ...t, rules: matchRules(t, rules).map((r) => ({ id: r.id, name: r.name, action_type: r.action_type })) })));
   } catch (e) { res.status(502).json({ error: e.message }); }
@@ -127,7 +128,7 @@ app.post('/api/tasks/close', MGR, async (req, res) => {
   const { ids = [], note = '', skipActions = false } = req.body;
   if (!ids.length) return res.status(400).json({ error: 'No tasks selected' });
   const rules = db.prepare('SELECT * FROM action_rules WHERE active=1').all();
-  const all = await zoho.listTasks({}).catch((e) => { res.status(502).json({ error: e.message }); return null; });
+  const all = await crm.listTasks({}).catch((e) => { res.status(502).json({ error: e.message }); return null; });
   if (!all) return;
   const results = [];
   for (const id of ids) {
@@ -138,7 +139,7 @@ app.post('/api/tasks/close', MGR, async (req, res) => {
       if (!skipActions) {
         const c = contactFromDescription(t.Description);
         let contact = null;
-        try { contact = await zoho.getContact(t.Who_Id?.id); } catch (_) {}
+        try { contact = await crm.getContact(t.Who_Id?.id); } catch (_) {}
         const vars = {
           name: t.Who_Id?.name || contact?.Full_Name || '', subject: t.Subject || '', dept: t.Dept_Name || '',
           email: contact?.Email || c.email || '', phone: contact?.Mobile || contact?.Phone || c.phone || '', note,
@@ -151,7 +152,7 @@ app.post('/api/tasks/close', MGR, async (req, res) => {
           ok ? out.sent++ : out.errors.push('send failed (see Outbox)');
         }
       }
-      await zoho.closeTask(t.id, note);
+      await crm.closeTask(t.id, note);
       db.prepare('INSERT INTO manual_actions(user,task_subject,dept,kind) VALUES(?,?,?,?)').run(req.user.username, t.Subject, t.Dept_Name || '', 'close');
       log(req.user.username, 'task_close', `${t.id} ${t.Subject}`);
     } catch (e) { out.errors.push(e.message); }
@@ -189,7 +190,7 @@ app.post('/api/outbox/:id/reject', MGR, (req, res) => {
 
 // ---------- Workflow Analysis ----------
 app.get('/api/workflows', MGR, async (req, res) => {
-  try { res.json(A.analyzeWorkflows(await zoho.listWorkflows())); } catch (e) { res.status(502).json({ error: e.message }); }
+  try { res.json(A.analyzeWorkflows(await crm.listWorkflows())); } catch (e) { res.status(502).json({ error: e.message }); }
 });
 
 // ---------- Email Analysis ----------
@@ -216,13 +217,13 @@ app.post('/api/emails/:id/apply', MGR, async (req, res) => {
   const props = JSON.parse(row.proposals);
   const chosen = (req.body.indexes || props.map((_, i) => i)).map((i) => props[i]).filter(Boolean);
   try {
-    const rec = await zoho.findByEmail(row.from_email);
+    const rec = await crm.findByEmail(row.from_email);
     if (!rec) return res.status(404).json({ error: 'No Contact/Lead found for ' + row.from_email });
     const done = [];
     for (const p of chosen) {
-      if (p.type === 'note') await zoho.addNote(rec.module, rec.id, p.title, `${p.content}\n\n${row.body.slice(0, 1500)}`);
-      if (p.type === 'field') await zoho.updateRecord(rec.module, rec.id, { [p.field]: p.value });
-      if (p.type === 'task') await zoho.createTask(rec.module === 'Contacts' ? rec.id : null, p.subject, new Date(Date.now() + 86400000).toISOString().slice(0, 10), `From email: ${row.subject}\n${row.from_email}`);
+      if (p.type === 'note') await crm.addNote(rec.module, rec.id, p.title, `${p.content}\n\n${row.body.slice(0, 1500)}`);
+      if (p.type === 'field') await crm.updateRecord(rec.module, rec.id, { [p.field]: p.value });
+      if (p.type === 'task') await crm.createTask(rec.module === 'Contacts' ? rec.id : null, p.subject, new Date(Date.now() + 86400000).toISOString().slice(0, 10), `From email: ${row.subject}\n${row.from_email}`);
       done.push(p.label || p.type);
     }
     db.prepare("UPDATE email_queue SET status='applied' WHERE id=?").run(row.id);
@@ -269,7 +270,9 @@ app.delete('/api/macros/:id', MGR, (req, res) => {
   if (db.prepare('SELECT 1 FROM automations WHERE macro_id=?').get(req.params.id)) return res.status(400).json({ error: 'An automation uses this macro. Remove it first.' });
   db.prepare('DELETE FROM macros WHERE id=?').run(req.params.id); log(req.user.username, 'macro_delete', req.params.id); res.json({ ok: true });
 });
-app.get('/api/zoho-users', ANY, async (req, res) => { try { res.json(await zoho.listUsers()); } catch (e) { res.status(502).json({ error: e.message }); } });
+const crmUsers = async (req, res) => { try { res.json(await crm.listUsers()); } catch (e) { res.status(502).json({ error: e.message }); } };
+app.get('/api/crm-users', ANY, crmUsers);
+app.get('/api/zoho-users', ANY, crmUsers); // old address, kept so an open browser tab keeps working
 
 // Run a macro by hand on selected tasks (also recorded so the portal can later suggest rules).
 app.post('/api/tasks/run-macro', MGR, async (req, res) => {
@@ -277,7 +280,7 @@ app.post('/api/tasks/run-macro', MGR, async (req, res) => {
   const ids = req.body.ids || [];
   if (!macro || !ids.length) return res.status(400).json({ error: 'Choose a macro and tasks' });
   try {
-    const all = await zoho.listTasks({}); const results = [];
+    const all = await crm.listTasks({}); const results = [];
     for (const id of ids) {
       const t = all.find((x) => String(x.id) === String(id));
       if (!t) { results.push({ id, error: 'Task not found or already closed' }); continue; }
@@ -325,7 +328,7 @@ app.post('/api/pending/:id/approve', MGR, async (req, res) => {
   if (!p) return res.status(400).json({ error: 'Not pending' });
   try {
     const macro = db.prepare('SELECT * FROM macros WHERE id=?').get(p.macro_id);
-    const t = (await zoho.listTasks({})).find((x) => String(x.id) === p.task_id);
+    const t = (await crm.listTasks({})).find((x) => String(x.id) === p.task_id);
     if (!t) { db.prepare("UPDATE pending_actions SET status='gone' WHERE id=?").run(p.id); return res.status(400).json({ error: 'Task no longer open' }); }
     const out = await E.applyMacro(t, macro, req.user.username);
     db.prepare("UPDATE pending_actions SET status='done', result=? WHERE id=?").run(out.join('; '), p.id);
@@ -471,7 +474,7 @@ app.post('/api/suggestions/dismiss', MGR, (req, res) => { db.prepare('INSERT OR 
 // ---------- Dashboard + log ----------
 app.get('/api/dashboard', ANY, async (req, res) => {
   try {
-    const tasks = await zoho.listTasks({});
+    const tasks = await crm.listTasks({});
     const byDept = {}; tasks.forEach((t) => { const d = t.Dept_Name || 'Unsorted'; byDept[d] = (byDept[d] || 0) + 1; });
     const today = new Date().toISOString().slice(0, 10);
     res.json({
@@ -542,7 +545,7 @@ app.get('/api/proceedings/check/:id', ANY, (req, res) => {
   res.json(PR.view(j));
 });
 
-// ---------- Paid delegates' names vs proceedings vs Zoho CRM ----------
+// ---------- Paid delegates' names vs proceedings vs DCE CRM ----------
 const NC = require('./lib/namecheck');
 const ncCsv = new Map(); // token -> { at, text } : the portal CSV is sent first, then the PDF refers to it
 app.post('/api/proceedings/names/csv', ANY, express.text({ type: () => true, limit: '10mb' }), (req, res) => {
@@ -575,7 +578,7 @@ app.get('/api/proceedings/names/:id', ANY, (req, res) => {
 });
 
 
-// ---------- Proceedings Banao (builds the Programme Schedule + Proceedings book: portal + Zoho CRM + Gmail + Claude) ----------
+// ---------- Proceedings Banao (builds the Programme Schedule + Proceedings book: portal + DCE CRM + Gmail + Claude) ----------
 const PB = require('./lib/procbuild');
 const pbId = (req) => Number(req.params.id) || 0;
 const pbErr = (res, e) => res.status(400).json({ error: e.message });
@@ -600,4 +603,4 @@ app.get('/api/procbuild/file/:jid/:name', ANY, (req, res) => {
   res.setHeader('Content-Type', f.type); res.setHeader('Content-Disposition', 'attachment; filename="' + req.params.name.replace(/[^\w.\-]/g, '_') + '"'); res.send(f.buf);
 });
 
-app.listen(port, () => { console.log(`CRM Management portal on :${port} ${zoho.DEMO ? '(DEMO mode)' : ''}`); if (process.env.SCHEDULER !== '0') E.startScheduler(); setInterval(() => MM.autoRun().catch(() => {}), 60000); setInterval(() => WA.autoRun().catch(() => {}), 60000); setInterval(() => AIC.poll().catch(() => {}), 120000); setInterval(() => GM.poll().catch(() => {}), 60000); setInterval(() => CL.autoRun().catch((e) => log('closure', 'closure_error', e.message)), 600000); setInterval(() => AS.autoAssign().catch((e) => log('auto-assign', 'assign_error', e.message)), 60000); });
+app.listen(port, () => { console.log(`CRM Management portal on :${port} ${crm.DEMO ? '(DEMO mode)' : ''}`); if (process.env.SCHEDULER !== '0') E.startScheduler(); setInterval(() => MM.autoRun().catch(() => {}), 60000); setInterval(() => WA.autoRun().catch(() => {}), 60000); setInterval(() => AIC.poll().catch(() => {}), 120000); setInterval(() => GM.poll().catch(() => {}), 60000); setInterval(() => CL.autoRun().catch((e) => log('closure', 'closure_error', e.message)), 600000); setInterval(() => AS.autoAssign().catch((e) => log('auto-assign', 'assign_error', e.message)), 60000); });
