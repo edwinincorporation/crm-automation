@@ -1,3 +1,4 @@
 node_modules
 portal.db*
 .env
+tasks-cache.json*
