@@ -68,6 +68,7 @@ small{color:var(--mute)}
  main{padding:14px 12px 40px}
  .todo b.n{text-align:left;min-width:48px}
 }
+main.busy:empty::after{content:"Load ho raha hai... (DCE CRM se data aa raha hai, kuch second lagte hain. Page reload mat kijiye.)";display:block;padding:28px 4px;color:#64748b;font-size:14px}
 @media (prefers-reduced-motion:reduce){main.busy::before{animation:none}.side{transition:none}}
 </style></head><body>
 <div id="app"></div>

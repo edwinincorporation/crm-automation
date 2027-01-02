@@ -474,7 +474,7 @@ app.post('/api/suggestions/dismiss', MGR, (req, res) => { db.prepare('INSERT OR 
 // ---------- Dashboard + log ----------
 app.get('/api/dashboard', ANY, async (req, res) => {
   try {
-    const tasks = await crm.listTasks({});
+    const tasks = await crm.listTasks({ stale: true });
     const byDept = {}; tasks.forEach((t) => { const d = t.Dept_Name || 'Unsorted'; byDept[d] = (byDept[d] || 0) + 1; });
     const today = new Date().toISOString().slice(0, 10);
     res.json({
