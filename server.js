@@ -108,7 +108,8 @@ app.get('/api/tasks', ANY, async (req, res) => {
   try {
     const tasks = await crm.listTasks({ status: req.query.status, dept: req.query.dept, q: req.query.q });
     const rules = db.prepare('SELECT * FROM action_rules WHERE active=1').all();
-    res.json(tasks.map((t) => ({ ...t, rules: matchRules(t, rules).map((r) => ({ id: r.id, name: r.name, action_type: r.action_type })) })));
+    // all open tasks are thousands now: send the newest 500 (without the long Description) and the real total
+    res.json({ total: tasks.length, rows: tasks.slice(0, 500).map(({ Description, ...t }) => ({ ...t, rules: matchRules(t, rules).map((r) => ({ id: r.id, name: r.name, action_type: r.action_type })) })) });
   } catch (e) { res.status(502).json({ error: e.message }); }
 });
 

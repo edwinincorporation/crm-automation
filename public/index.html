@@ -259,11 +259,11 @@ async closer(m){
  <div><label>Status</label><select id="st"><option value="">Any open</option><option>Not Started</option><option>In Progress</option><option>Deferred</option><option>Waiting on someone else</option></select></div><button class="b" id="f">Filter</button></div>
  <div id="tl">Loading…</div></div>`);
  const load=async()=>{const qs=new URLSearchParams({q:$('#q').value,dept:$('#dp').value,status:$('#st').value});
-  const t=await api('tasks?'+qs);const macros=await api('macros');
+  const tr=await api('tasks?'+qs),t=tr.rows;const macros=await api('macros');
   $('#tl').innerHTML=`<table><tr><th><input type="checkbox" id="all" style="width:auto"></th><th>Task</th><th>Contact</th><th>Group</th><th>Due</th><th>Status</th><th>Action on close</th></tr>
   ${t.map(x=>`<tr><td><input type="checkbox" class="ck" value="${esc(x.id)}" style="width:auto"></td><td>${esc(x.Subject)}</td><td>${esc(x.Who_Id?.name||'')}</td><td>${esc(x.Dept_Name||'')}</td><td>${esc(x.Due_Date||'')}</td><td>${esc(x.Status)}</td>
   <td>${x.rules.length?x.rules.map(r=>`<span class="tag w">${esc(r.action_type)}: ${esc(r.name)}</span>`).join(''):'<span class="tag">none</span>'}</td></tr>`).join('')}</table>
-  <p>${t.length} task(s)</p><div class="row"><div><label>Closing note</label><input id="note" placeholder="Saved in the task and available as {{note}}"></div>
+  <p>${tr.total>t.length?`Sabse naye <b>${t.length}</b> task dikh rahe hain, kul <b>${tr.total}</b> open hain. Search, Group ya Status se list chhoti karo.`:t.length+' task(s)'}</p><div class="row"><div><label>Closing note</label><input id="note" placeholder="Saved in the task and available as {{note}}"></div>
   <button class="b g" id="cl">Close selected</button></div>
   <label><input type="checkbox" id="skip" style="width:auto"> Close only — do not run email/letter/WhatsApp actions</label>
   <hr><div class="row"><div><label>Run a macro on selected tasks</label><select id="mc">${macros.map(x=>`<option value="${x.id}">${esc(x.name)} — ${esc(x.summary.join(' → '))}</option>`).join('')}</select></div>
